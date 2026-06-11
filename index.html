@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>QA Team Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    .loading-spinner { border-top-color: #3b82f6; animation: spinner 1.5s linear infinite; }
+    @keyframes spinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans min-h-screen">
+
+  <script>
+    // ⚠️ PASTE YOUR GOOGLE APPS SCRIPT WEB APP URL HERE BETWEEN THE QUOTES:
+    const GOOGLE_API_URL = "PASTE_YOUR_COPIED_WEB_APP_URL_HERE";
+  </script>
+
+  <header class="bg-blue-900 text-white shadow-md px-6 py-4 flex justify-between items-center">
+    <div>
+      <h1 class="text-2xl font-bold tracking-wide">QA Operations Hub</h1>
+      <p class="text-xs text-blue-200">Independent Custom Website Platform</p>
+    </div>
+    <div class="flex items-center space-x-4">
+      <div>
+        <label class="text-xs text-blue-200 block">Select Year</label>
+        <select id="yearSelector" class="bg-blue-800 text-white text-sm rounded px-3 py-1 outline-none border border-blue-700" onchange="processData()">
+          <option value="2026" selected>2026</option>
+          <option value="2027">2027</option>
+        </select>
+      </div>
+      <div>
+        <label class="text-xs text-blue-200 block">Select Week Ending</label>
+        <select id="weekSelector" class="bg-blue-800 text-white text-sm rounded px-3 py-1 outline-none border border-blue-700" onchange="updateWeeklyCharts()">
+        </select>
+      </div>
+      <button onclick="exportToExcel()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded text-sm font-semibold transition shadow cursor-pointer">
+        📥 Export to Excel
+      </button>
+    </div>
+  </header>
+
+  <div id="loader" class="fixed inset-0 bg-white z-50 flex flex-col items-center justify-center opacity-90 transition-opacity">
+    <div class="loading-spinner w-16 h-16 border-4 border-gray-200 rounded-full mb-4"></div>
+    <p class="text-gray-600 font-medium">Connecting to secure Google database stream...</p>
+  </div>
+
+  <main class="p-6 max-w-7xl mx-auto space-y-6">
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
+        <h3 class="text-xs font-semibold text-gray-400 uppercase">Weekly Total Dictations</h3>
+        <p id="kpiDictations" class="text-2xl font-bold text-gray-800 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
+        <h3 class="text-xs font-semibold text-gray-400 uppercase">Weekly Total Reports</h3>
+        <p id="kpiReports" class="text-2xl font-bold text-gray-800 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
+        <h3 class="text-xs font-semibold text-gray-400 uppercase">Total Volume Received</h3>
+        <p id="kpiTotal" class="text-2xl font-bold text-blue-600 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow border border-blue-200 bg-blue-50/30">
+        <h3 class="text-xs font-semibold text-blue-500 uppercase">Live Avg Turn-Around-Time</h3>
+        <p id="kpiTat" class="text-2xl font-bold text-emerald-600 mt-1">0.0 hrs</p>
+      </div>
+    </div>
+
+    <div class="bg-white p-6 rounded-xl shadow border border-gray-100">
+      <h2 class="text-lg font-bold text-gray-700 mb-4">Team Member Contributions by Task Type (Weekly View)</h2>
+      <div class="h-96 w-full">
+        <canvas id="barGraphCanvas"></canvas>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-white p-6 rounded-xl shadow border border-gray-100">
+        <h2 class="text-lg font-bold text-gray-700 mb-4">Individual Progression (Transcription & QA)</h2>
+        <div class="mb-3">
+          <label class="text-xs font-semibold text-gray-500">Filter Profile:</label>
+          <select id="memberProgressionSelector" class="border rounded p-1 text-sm outline-none" onchange="updateLineChart()"></select>
+        </div>
+        <div class="h-80">
+          <canvas id="progressionLineCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="bg-white p-6 rounded-xl shadow border border-gray-100">
+        <h2 class="text-lg font-bold text-gray-700 mb-4">Historical Intake Volume Trends</h2>
+        <div class="h-80 mt-8">
+          <canvas id="intakeLineCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-slate-900 text-white p-6 rounded-xl shadow-lg space-y-4">
+      <div class="flex items-center space-x-2">
+        <span class="text-xl">✨</span>
+        <h2 class="text-lg font-bold tracking-wide">Gemini Assistant Workspace</h2>
+      </div>
+      <div class="flex space-x-2">
+        <input type="text" id="aiPrompt" placeholder="Ask Gemini something..." class="flex-grow bg-slate-800 text-white rounded px-4 py-2 text-sm border border-slate-700">
+        <button onclick="askAssistant()" class="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 rounded text-sm font-semibold transition cursor-pointer">Query</button>
+      </div>
+      <div id="aiResponse" class="hidden bg-slate-800 p-4 rounded text-sm text-slate-200 border border-slate-700 whitespace-pre-wrap max-h-48 overflow-y-auto"></div>
+    </div>
+  </main>
+
+  <script>
+    let rawMemberData = [];
+    let rawSummaryData = [];
+    let barChartInstance = null;
+    let lineChartInstance = null;
+    let intakeChartInstance = null;
+
+    const colorPalette = {
+      'Agnes': '#f59e0b', 'Faith': '#ef4444', 'Jhulia': '#7e22ce',
+      'Maricel': '#1d4ed8', 'Raissa': '#ec4899', 'Shelley': '#f472b6'
+    };
+
+    window.addEventListener('DOMContentLoaded', () => {
+      fetch(GOOGLE_API_URL)
+        .then(res => res.json())
+        .then(data => {
+          rawMemberData = data.memberData;
+          rawSummaryData = data.summaryData;
+          document.getElementById('loader').classList.add('hidden');
+          processData();
+        })
+        .catch(err => alert("Error syncing data pipeline: " + err));
+    });
+
+    function processData() {
+      const selectedYear = document.getElementById('yearSelector').value;
+      const todayStr = new Date().toISOString().split('T')[0];
+
+      const processedWeeks = [...new Set(rawSummaryData
+        .filter(item => item.Date && item.Date.startsWith(selectedYear) && item.Date <= todayStr)
+        .map(item => item.Date))].sort();
+
+      const weekSelector = document.getElementById('weekSelector');
+      weekSelector.innerHTML = '';
+      processedWeeks.forEach(week => {
+        let opt = document.createElement('option');
+        opt.value = week; opt.textContent = `Week Ending: ${week}`;
+        weekSelector.appendChild(opt);
+      });
+
+      const members = [...new Set(rawMemberData.map(item => item.Member))];
+      const memberSelector = document.getElementById('memberProgressionSelector');
+      memberSelector.innerHTML = '';
+      members.forEach(m => {
+        let opt = document.createElement('option');
+        opt.value = m; opt.textContent = m;
+        memberSelector.appendChild(opt);
+      });
+
+      if (processedWeeks.length > 0) {
+        weekSelector.value = processedWeeks[processedWeeks.length - 1];
+        updateWeeklyCharts();
+        updateLineChart();
+        updateIntakeChart(processedWeeks);
+      }
+    }
+
+    function updateWeeklyCharts() {
+      const activeWeek = document.getElementById('weekSelector').value;
+      if (!activeWeek) return;
+      const weekData = rawMemberData.filter(item => item.Date === activeWeek);
+      const summaryWeek = rawSummaryData.find(item => item.Date === activeWeek) || {};
+
+      const dictations = Number(summaryWeek.Dictations_Received || 0);
+      const reports = Number(summaryWeek.Reports_Received || 0);
+      document.getElementById('kpiDictations').textContent = dictations.toLocaleString();
+      document.getElementById('kpiReports').textContent = reports.toLocaleString();
+      document.getElementById('kpiTotal').textContent = (dictations + reports).toLocaleString();
+      document.getElementById('kpiTat').textContent = summaryWeek.Avg_TAT_Hours ? `${summaryWeek.Avg_TAT_Hours} hrs` : '0.0 hrs';
+
+      const categories = ['Transcription', 'Quality Assurance Review', 'Second Review'];
+      const datasets = weekData.map(m => ({
+        label: m.Member,
+        data: [m.Transcription || 0, m.QA_Review || 0, m.Second_Review || 0],
+        backgroundColor: colorPalette[m.Member] || '#cbd5e1',
+        borderWidth: 1
+      }));
+
+      if(barChartInstance) barChartInstance.destroy();
+      barChartInstance = new Chart(document.getElementById('barGraphCanvas').getContext('2d'), {
+        type: 'bar', data: { labels: categories, datasets: datasets },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
+      });
+    }
+
+    function updateLineChart() {
+      const selectedYear = document.getElementById('yearSelector').value;
+      const todayStr = new Date().toISOString().split('T')[0];
+      const activeMember = document.getElementById('memberProgressionSelector').value;
+      if (!activeMember) return;
+
+      const memberHistory = rawMemberData.filter(item => 
+        item.Member === activeMember && item.Date.startsWith(selectedYear) && item.Date <= todayStr
+      ).sort((a,b) => a.Date.localeCompare(b.Date));
+
+      if(lineChartInstance) lineChartInstance.destroy();
+      lineChartInstance = new Chart(document.getElementById('progressionLineCanvas').getContext('2d'), {
+        type: 'line',
+        data: {
+          labels: memberHistory.map(h => h.Date),
+          datasets: [
+            { label: 'Transcription', data: memberHistory.map(h => h.Transcription), borderColor: '#f59e0b', fill: false },
+            { label: 'QA Review', data: memberHistory.map(h => h.QA_Review), borderColor: '#7e22ce', fill: false }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+    }
+
+    function updateIntakeChart(allowedWeeks) {
+      const intakeHistory = rawSummaryData.filter(item => allowedWeeks.includes(item.Date)).sort((a,b) => a.Date.localeCompare(b.Date));
+      if(intakeChartInstance) intakeChartInstance.destroy();
+      intakeChartInstance = new Chart(document.getElementById('intakeLineCanvas').getContext('2d'), {
+        type: 'line',
+        data: {
+          labels: intakeHistory.map(h => h.Date),
+          datasets: [
+            { label: 'Dictations', data: intakeHistory.map(h => h.Dictations_Received), borderColor: '#2563eb', fill: false },
+            { label: 'Reports', data: intakeHistory.map(h => h.Reports_Received), borderColor: '#db2777', fill: false }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+    }
+
+    function askAssistant() {
+      const prompt = document.getElementById('aiPrompt').value;
+      const respEl = document.getElementById('aiResponse');
+      if(!prompt) return;
+
+      respEl.classList.remove('hidden');
+      respEl.textContent = "Gemini is analyzing team data...";
+
+      const structuralSnapshot = {
+        currentWeek: document.getElementById('weekSelector').value,
+        teamDataCurrentWeek: rawMemberData.filter(item => item.Date === document.getElementById('weekSelector').value),
+        summaryTrends: rawSummaryData
+      };
+
+      fetch(GOOGLE_API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ prompt: prompt, contextualData: structuralSnapshot })
+      })
+      .then(res => res.json())
+      .then(data => { respEl.textContent = data.response || data.error; })
+      .catch(err => { respEl.textContent = "Error interacting with AI: " + err; });
+    }
+
+    function exportToExcel() {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rawMemberData), "QA Performance");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rawSummaryData), "Volume Metrics");
+      XLSX.writeFile(wb, `QA_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+    }
+  </script>
+</body>
+</html>
